@@ -14,7 +14,7 @@ from ultralytics import YOLO
 # ============================================================
 MODEL_PATH       = "best.pt"
 SERVER_URL       = "http://localhost:5000"
-CAMERA_INDEX     = 1           # ← Hasil diagnosa: index 1 bekerja (CAP_DSHOW)
+CAMERA_INDEX     = 1           # ← Dipakai di Windows. Di Linux/Raspi: auto-deteksi
 CONFIDENCE       = 0.40
 SEND_INTERVAL    = 0.3   # Heartbeat interval (detik) — untuk sinkronisasi rutin
 RESET_FLAG_FILE  = "reset.flag"
@@ -119,6 +119,40 @@ def buka_kamera(index):
             print(f"       → Error: {e}")
 
     return None, None
+
+
+# ============================================================
+# AUTO-DETEKSI INDEX KAMERA DI LINUX (Raspi)
+# ============================================================
+def cari_kamera_linux():
+    """
+    Scan /dev/video0 s.d. /dev/video4 untuk menemukan
+    device yang betul-betul bisa baca frame (bukan metadata/control device).
+    Return index pertama yang berhasil.
+    """
+    import platform
+    if platform.system() != "Linux":
+        return CAMERA_INDEX  # Windows: pakai config default
+
+    print("[CAM] Linux terdeteksi — auto-scan kamera di /dev/video0..4 ...")
+    for idx in range(5):  # Coba video0, video1, video2, video3, video4
+        try:
+            cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
+            if not cap.isOpened():
+                cap.release()
+                continue
+            ret, frame = cap.read()
+            cap.release()
+            if ret and frame is not None and frame.size > 0:
+                print(f"[CAM] Kamera ditemukan di index={idx} (/dev/video{idx})")
+                return idx
+            else:
+                print(f"[CAM] /dev/video{idx} terbuka tapi tidak bisa baca frame (bukan kamera)")
+        except Exception as e:
+            print(f"[CAM] /dev/video{idx} error: {e}")
+
+    print("[CAM] WARN: Tidak ada kamera yang ditemukan via auto-scan, fallback ke index 0")
+    return 0
 
 
 # ============================================================
@@ -270,15 +304,25 @@ def main():
     counts  = load_counts()
     tracker = CentroidTracker(max_dist=TRACKER_MAX_DIST)
 
+    # Auto-deteksi kamera (di Linux/Raspi scan otomatis, di Windows pakai CAMERA_INDEX)
+    import platform
+    cam_index = cari_kamera_linux() if platform.system() == "Linux" else CAMERA_INDEX
+
     # Buka kamera
-    cap, cam_backend = buka_kamera(CAMERA_INDEX)
+    cap, cam_backend = buka_kamera(cam_index)
     if cap is None:
         print("\n[ERROR] Semua percobaan buka kamera GAGAL!")
-        print("  Solusi:")
-        print("  1. Tutup semua aplikasi yang menggunakan kamera (Zoom, Teams, dll)")
-        print("  2. Cek Settings Windows → Privacy → Camera → pastikan diizinkan")
-        print("  3. Jalankan: python diagnosa_kamera.py")
-        print(f"  4. Ganti CAMERA_INDEX di detector.py (coba 0, 1, atau 2)")
+        if platform.system() == "Linux":
+            print("  Solusi di Raspi:")
+            print("  1. Cek kamera terpasang: ls /dev/video*")
+            print("  2. Lihat detail device: v4l2-ctl --list-devices")
+            print("  3. Pastikan user dalam grup video: sudo usermod -aG video $USER")
+            print("  4. Ganti CAMERA_INDEX manual di detector.py (coba 0, 1, atau 2)")
+        else:
+            print("  Solusi di Windows:")
+            print("  1. Tutup semua aplikasi yang menggunakan kamera (Zoom, Teams, dll)")
+            print("  2. Cek Settings Windows → Privacy → Camera → pastikan diizinkan")
+            print(f"  3. Ganti CAMERA_INDEX di detector.py (coba 0, 1, atau 2)")
         return
 
     last_send  = time.time()

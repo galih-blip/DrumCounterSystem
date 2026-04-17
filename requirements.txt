@@ -1,5 +1,8 @@
 flask
 flask-cors
-opencv-python
+# Gunakan opencv-python-headless di Raspi (lebih ringan, tanpa GTK/Qt)
+# Gunakan opencv-python di Windows (untuk jendela kamera GUI)
+opencv-python-headless
 numpy
 requests
+ultralytics
