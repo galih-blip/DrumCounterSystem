@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Admin Dashboard – Sistem Monitoring Drum Pertamina-BPG">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin Panel – Drum Counter System</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ===================== ADMIN LOGIN PAGE ===================== -->
+<div class="admin-auth-wrapper" id="adminLoginPage">
+  <div class="auth-card" style="max-width:380px">
+    <div class="auth-logo">🔐</div>
+    <div class="auth-brand">Pertamina · BPG · Admin</div>
+    <h2>Admin Panel</h2>
+    <p class="subtitle">Akses terbatas – hanya untuk administrator sistem</p>
+
+    <div class="input-group">
+      <label for="adminUsername">Username Admin</label>
+      <input type="text" id="adminUsername" placeholder="Masukkan username" autocomplete="username">
+    </div>
+    <div class="input-group">
+      <label for="adminPassword">Password Admin</label>
+      <input type="password" id="adminPassword" placeholder="Masukkan password" autocomplete="current-password"
+             onkeydown="if(event.key==='Enter') adminLogin()">
+    </div>
+
+    <p id="adminLoginError" class="error"></p>
+
+    <button class="btn-primary" onclick="adminLogin()">🔓 MASUK PANEL ADMIN</button>
+
+    <p class="switch" style="margin-top:16px;font-size:12px">
+      <a href="/" style="color:var(--text-muted);text-decoration:none">← Kembali ke Monitoring User</a>
+    </p>
+  </div>
+</div>
+
+<!-- ===================== ADMIN DASHBOARD ===================== -->
+<div class="admin-dashboard hidden" id="adminDashPage">
+
+  <!-- Sidebar -->
+  <aside class="admin-sidebar">
+    <div class="sidebar-logo">
+      <div class="logo-icon">🛢️</div>
+      <h2>Admin Panel</h2>
+      <p>Pertamina · BPG</p>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="#" class="active" onclick="return false">
+        👥 <span>Manajemen User</span>
+      </a>
+      <a href="/" style="display:flex;align-items:center;gap:10px;padding:11px 24px;font-size:13px;color:var(--text-muted);text-decoration:none">
+        📊 <span>Monitoring</span>
+      </a>
+    </nav>
+    <div class="sidebar-bottom">
+      <button class="btn-logout" onclick="adminLogout()">
+        🚪 <span>Logout Admin</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Area -->
+  <div class="admin-main">
+
+    <!-- Top Bar -->
+    <div class="admin-topbar">
+      <h1>👥 Manajemen User</h1>
+      <div class="admin-topbar-right">
+        <span>🔐 Admin: <strong style="color:var(--primary)">Pertamina-BPG</strong></span>
+        <span id="adminClock" style="font-family:var(--font-mono);color:var(--primary)">—</span>
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="admin-content">
+
+      <!-- Stat Cards -->
+      <div class="admin-stats">
+        <div class="stat-card">
+          <div class="stat-icon blue">👤</div>
+          <div class="stat-info">
+            <label>Total User</label>
+            <div class="val" id="statTotal">0</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon green">✅</div>
+          <div class="stat-info">
+            <label>Disetujui</label>
+            <div class="val" id="statApproved">0</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon yellow">⏳</div>
+          <div class="stat-info">
+            <label>Pending</label>
+            <div class="val" id="statPending">0</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon red">❌</div>
+          <div class="stat-info">
+            <label>Ditolak</label>
+            <div class="val" id="statRejected">0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- User Table -->
+      <div class="admin-table-card">
+        <div class="admin-table-header">
+          <h3>📋 Daftar Semua User</h3>
+          <button class="refresh-btn" onclick="loadUsers()">🔄 Refresh</button>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>NIP Karyawan</th>
+                <th>Status Aktivasi</th>
+                <th>Status Approval</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="adminTable">
+              <tr>
+                <td colspan="5">
+                  <div class="empty-state">
+                    <div class="icon">👥</div>
+                    <p>Memuat data user...</p>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div id="toastContainer"></div>
+
+<script>
+const BASE_URL = "";  // Gunakan URL relatif agar bisa diakses dari SSH tunnel manapun
+
+/* ===== ADMIN AUTH ===== */
+function adminLogin() {
+  const username = document.getElementById("adminUsername").value.trim();
+  const password = document.getElementById("adminPassword").value;
+  const errEl = document.getElementById("adminLoginError");
+
+  if (!username || !password) {
+    errEl.innerText = "Username dan password wajib diisi";
+    return;
+  }
+
+  fetch(BASE_URL + "/admin-login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password })
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.success) {
+      document.getElementById("adminLoginPage").classList.add("hidden");
+      document.getElementById("adminDashPage").classList.remove("hidden");
+      errEl.innerText = "";
+      loadUsers();
+      startAdminClock();
+    } else {
+      errEl.innerText = data.message || "Login gagal";
+    }
+  })
+  .catch(() => { errEl.innerText = "Server tidak terhubung"; });
+}
+
+function adminLogout() {
+  if (!confirm("Yakin ingin keluar dari panel admin?")) return;
+  document.getElementById("adminDashPage").classList.add("hidden");
+  document.getElementById("adminLoginPage").classList.remove("hidden");
+  document.getElementById("adminUsername").value = "";
+  document.getElementById("adminPassword").value = "";
+}
+
+/* ===== ADMIN CLOCK ===== */
+function startAdminClock() {
+  function tick() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2,"0");
+    const m = String(now.getMinutes()).padStart(2,"0");
+    const s = String(now.getSeconds()).padStart(2,"0");
+    const el = document.getElementById("adminClock");
+    if (el) el.innerText = `${h}:${m}:${s}`;
+  }
+  tick();
+  setInterval(tick, 1000);
+}
+
+/* ===== LOAD USERS ===== */
+function loadUsers() {
+  fetch(BASE_URL + "/users")
+    .then(res => res.json())
+    .then(data => {
+      // Update stat cards
+      const total    = data.length;
+      const approved = data.filter(u => u.approved === true).length;
+      const rejected = data.filter(u => u.approved === false).length;
+      const pending  = data.filter(u => u.approved === null || u.approved === undefined).length;
+
+      setEl("statTotal",    total);
+      setEl("statApproved", approved);
+      setEl("statPending",  pending);
+      setEl("statRejected", rejected);
+
+      // Build table
+      if (data.length === 0) {
+        document.getElementById("adminTable").innerHTML = `
+          <tr><td colspan="5">
+            <div class="empty-state">
+              <div class="icon">👥</div>
+              <p>Belum ada user yang terdaftar</p>
+            </div>
+          </td></tr>`;
+        return;
+      }
+
+      let html = "";
+      data.forEach((user, i) => {
+        const activeBadge = user.active
+          ? `<span class="badge badge-green">✓ Aktif</span>`
+          : `<span class="badge badge-gray">Belum Aktif</span>`;
+
+        let approvalBadge;
+        if (user.approved === true)       approvalBadge = `<span class="badge badge-green">✓ Disetujui</span>`;
+        else if (user.approved === false) approvalBadge = `<span class="badge badge-red">✗ Ditolak</span>`;
+        else                              approvalBadge = `<span class="badge badge-yellow">⏳ Pending</span>`;
+
+        html += `
+          <tr>
+            <td style="color:var(--text-muted)">${i + 1}</td>
+            <td style="font-weight:600;color:var(--text-main);font-family:var(--font-mono)">${user.nip}</td>
+            <td>${activeBadge}</td>
+            <td>${approvalBadge}</td>
+            <td>
+              <div class="action-buttons">
+                <button class="btn-approve" onclick="approve('${user.nip}')">✓ Approve</button>
+                <button class="btn-reject"  onclick="reject('${user.nip}')">✗ Reject</button>
+                <button class="btn-hapus"   onclick="hapus('${user.nip}')">🗑 Hapus</button>
+              </div>
+            </td>
+          </tr>`;
+      });
+
+      document.getElementById("adminTable").innerHTML = html;
+    })
+    .catch(() => showToast("❌ Gagal memuat data user", "error"));
+}
+
+function setEl(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.innerText = val;
+}
+
+/* ===== TOKEN LOOKUP ===== */
+function getTokenByNIP(nip, callback) {
+  fetch(BASE_URL + "/users-full")
+    .then(res => res.json())
+    .then(data => {
+      const user = data.find(u => u.nip === nip);
+      if (user) callback(user.token);
+    });
+}
+
+function approve(nip) {
+  getTokenByNIP(nip, token => {
+    fetch(BASE_URL + "/admin/approve/" + token)
+      .then(() => { loadUsers(); showToast("✅ User berhasil disetujui", "success"); });
+  });
+}
+
+function reject(nip) {
+  getTokenByNIP(nip, token => {
+    fetch(BASE_URL + "/admin/reject/" + token)
+      .then(() => { loadUsers(); showToast("⚠️ User ditolak", "error"); });
+  });
+}
+
+function hapus(nip) {
+  if (!confirm(`Yakin ingin menghapus user dengan NIP: ${nip}?`)) return;
+  getTokenByNIP(nip, token => {
+    fetch(BASE_URL + "/admin/delete/" + token)
+      .then(() => { loadUsers(); showToast("🗑️ User berhasil dihapus", "error"); });
+  });
+}
+
+/* ===== TOAST ===== */
+function showToast(msg, type = "success") {
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.innerText = msg;
+  document.getElementById("toastContainer").appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+/* ===== AUTO REFRESH ===== */
+setInterval(() => {
+  const dash = document.getElementById("adminDashPage");
+  if (!dash.classList.contains("hidden")) loadUsers();
+}, 15000);
+</script>
+
+</body>
+</html>

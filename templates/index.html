@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Sistem Monitoring Counter Drum Pertamina-BPG berbasis AI – realtime tracking dan rekap produksi.">
+  <meta name="theme-color" content="#020817">
+  <title>Drum Counter System – Pertamina BPG</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ===================== LOGIN PAGE ===================== -->
+<div class="auth-wrapper" id="loginPage">
+  <div class="auth-card">
+    <div class="auth-logo">🛢️</div>
+    <div class="auth-brand">Pertamina · BPG</div>
+    <h2>Drum Counter System</h2>
+    <p class="subtitle">Masukkan NIP dan password untuk mengakses sistem monitoring</p>
+
+    <div class="input-group">
+      <label for="loginNIP">NIP Karyawan</label>
+      <input type="text" id="loginNIP" placeholder="Masukkan NIP anda" autocomplete="username">
+    </div>
+    <div class="input-group">
+      <label for="loginPassword">Password</label>
+      <input type="password" id="loginPassword" placeholder="Masukkan password" autocomplete="current-password"
+             onkeydown="if(event.key==='Enter') login()">
+    </div>
+
+    <p id="loginError" class="error"></p>
+
+    <button class="btn-primary" onclick="login()" id="btnLogin">🔐 MASUK</button>
+    <button class="btn-outline" onclick="showSignup()">📝 Daftar Akun Baru</button>
+
+    <p class="switch" style="margin-top:14px">
+      Jam Operasional: <strong style="color:var(--primary)">08.00 – 15.00 WIB</strong>
+    </p>
+  </div>
+</div>
+
+<!-- ===================== SIGNUP PAGE ===================== -->
+<div class="auth-wrapper hidden" id="signupPage">
+  <div class="auth-card" style="max-width:440px">
+    <div class="auth-logo">📝</div>
+    <div class="auth-brand">Pertamina · BPG</div>
+    <h2>Registrasi Akun</h2>
+    <p class="subtitle">Isi data dengan lengkap, akun akan diverifikasi admin</p>
+
+    <div class="input-group">
+      <label>Nama Lengkap</label>
+      <input type="text" id="nama" placeholder="Nama lengkap sesuai KTP">
+    </div>
+    <div class="input-group">
+      <label>NIP</label>
+      <input type="text" id="nip" placeholder="Nomor Induk Pegawai">
+    </div>
+    <div class="input-group">
+      <label>Email</label>
+      <input type="email" id="email" placeholder="nama@pertamina.com">
+    </div>
+    <div class="input-group">
+      <label>Nomor HP</label>
+      <input type="text" id="hp" placeholder="08xx-xxxx-xxxx">
+    </div>
+    <div class="input-group">
+      <label>Jabatan</label>
+      <input type="text" id="jabatan" placeholder="Jabatan / Divisi">
+    </div>
+    <div class="input-group">
+      <label>Password (8 karakter)</label>
+      <input type="password" id="signupPassword" placeholder="Minimal 8 karakter">
+    </div>
+
+    <p id="signupError" class="error"></p>
+
+    <button class="btn-primary" onclick="signup()">✅ DAFTAR SEKARANG</button>
+    <button class="back-btn" onclick="showLogin()">← Kembali ke Login</button>
+  </div>
+</div>
+
+<!-- ===================== MONITORING DASHBOARD ===================== -->
+<div class="dashboard hidden" id="monitoringPage">
+
+  <!-- Header -->
+  <header class="dash-header">
+    <div class="dash-brand">
+      <div class="logo">🛢️</div>
+      <div class="title-group">
+        <h1>MONITORING COUNTER DRUM</h1>
+        <span>Pertamina · BPG · Sistem Realtime</span>
+      </div>
+    </div>
+
+    <div class="dash-header-right">
+      <div>
+        <div class="header-date" id="datetime">—</div>
+        <div class="header-time" id="currentTime">00:00:00</div>
+      </div>
+      <div class="server-badge offline" id="serverBadge">
+        <span class="dot"></span>
+        <span id="serverBadgeText">OFFLINE</span>
+      </div>
+      <button class="btn-back" onclick="backToLogin()">← Keluar</button>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="dash-main">
+
+    <!-- Stat Cards -->
+    <div class="cards">
+      <div class="card">
+        <div class="card-icon">📅</div>
+        <div class="card-label">Jumlah Drum Hari Ini</div>
+        <div class="card-value" id="dailyCounter">0</div>
+        <div class="card-sub">Deteksi kamera realtime</div>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">📆</div>
+        <div class="card-label">Total Drum Bulan Ini</div>
+        <div class="card-value" id="monthlyCounter">0</div>
+        <div class="card-sub">Akumulasi bulan berjalan</div>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">🗓️</div>
+        <div class="card-label">Total Drum Tahun Ini</div>
+        <div class="card-value yearly" id="yearlyCounter">0</div>
+        <div class="card-sub">Reset otomatis 1 Januari</div>
+      </div>
+
+      <div class="card status-card">
+        <div class="card-icon">📡</div>
+        <div class="card-label">Status Server</div>
+        <div class="status-text offline" id="status">OFFLINE</div>
+        <div class="card-ops">⏰ Jam Operasional: 08.00 – 15.00</div>
+        <small style="color:var(--text-muted);font-size:11px;display:block;margin-top:4px" id="statusNote">Di luar jam kerja</small>
+      </div>
+    </div>
+
+    <!-- Reset Section -->
+    <div class="section-header">
+      <h2>📊 Rekap & Grafik Produksi</h2>
+      <button class="btn-reset" onclick="konfirmasiReset()" id="btnReset">
+        🔄 Reset Hitungan
+      </button>
+    </div>
+
+    <!-- Content Grid -->
+    <div class="content">
+      <!-- Table -->
+      <div class="table-box">
+        <div class="box-title">Rekap Harian</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Tanggal</th>
+              <th>Total Drum</th>
+            </tr>
+          </thead>
+          <tbody id="rekapTable">
+            <tr><td colspan="2" style="text-align:center;color:var(--text-muted);padding:24px">Belum ada data</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Chart -->
+      <div class="chart-box">
+        <div class="box-title">Grafik Produksi Bulanan</div>
+        <canvas id="monthlyChart"></canvas>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- Toast container -->
+<div id="toastContainer"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/static/script.js"></script>
+</body>
+</html>
