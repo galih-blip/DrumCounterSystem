@@ -3,6 +3,7 @@ from flask_cors import CORS
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import uuid, datetime, smtplib, json, os, sqlite3, socket, queue, threading
+import subprocess, sys
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = "pertamina-bpg-secret-2024"
@@ -208,8 +209,11 @@ def signup():
     try:
         send_email(data["email"], token, base_url)
     except Exception as e:
-        print(f"[ERROR EMAIL] {e}")
-        print(f"[LINK AKTIVASI] {base_url}/activate/{token}")
+        print(f"[ERROR EMAIL] GAGAL kirim ke {data['email']}")
+        print(f"[ERROR EMAIL] Tipe error  : {type(e).__name__}")
+        print(f"[ERROR EMAIL] Detail      : {e}")
+        print(f"[ERROR EMAIL] Kemungkinan : Raspi tidak ada akses internet / port SMTP diblokir")
+        print(f"[LINK AKTIVASI MANUAL] {base_url}/activate/{token}")
 
     return jsonify({
         "success": True,
@@ -838,6 +842,69 @@ def reset_count():
 
     return jsonify({"success": True, "message": "Hitungan berhasil direset"})
 
+# ================= AUTO-LAUNCH DETECTOR =================
+def _launch_detector():
+    """Jalankan detector.py secara otomatis di background.
+    - Windows CMD : jendela kamera tetap muncul (GUI mode)
+    - Linux/Raspi SSH : headless, tanpa GUI cv2.imshow
+    """
+    import time as _time
+    import platform
+    # Tunggu Flask benar-benar siap menerima request
+    _time.sleep(3)
+
+    detector_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "detector.py")
+    if not os.path.exists(detector_path):
+        print("[DETECTOR] WARN: detector.py tidak ditemukan, tidak diluncurkan.")
+        return
+
+    python_exec = sys.executable
+    is_linux = platform.system() == "Linux"
+    mode_label = "HEADLESS (SSH/Raspi)" if is_linux else "GUI (jendela kamera terbuka)"
+    print(f"\n[DETECTOR] Meluncurkan detector.py...")
+    print(f"[DETECTOR] Interpreter : {python_exec}")
+    print(f"[DETECTOR] Path        : {detector_path}")
+    print(f"[DETECTOR] Mode        : {mode_label}\n")
+
+    try:
+        env = os.environ.copy()
+
+        if is_linux:
+            # Raspi/SSH: paksa headless agar cv2.imshow tidak error
+            env["DISPLAY"] = ""
+            env["DETECTOR_HEADLESS"] = "1"
+        else:
+            # Windows: GUI normal, hapus flag headless jika ada
+            env.pop("DETECTOR_HEADLESS", None)
+
+        if is_linux:
+            # Linux: pipe output agar log muncul di SSH yang sama
+            proc = subprocess.Popen(
+                [python_exec, detector_path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+                cwd=os.path.dirname(os.path.abspath(__file__))
+            )
+            for line in iter(proc.stdout.readline, b""):
+                try:
+                    print("[DET] " + line.decode("utf-8", errors="replace").rstrip())
+                except Exception:
+                    pass
+            proc.wait()
+        else:
+            # Windows: jangan pipe stdout agar jendela OpenCV bisa render
+            proc = subprocess.Popen(
+                [python_exec, detector_path],
+                env=env,
+                cwd=os.path.dirname(os.path.abspath(__file__))
+            )
+            proc.wait()
+
+        print("[DETECTOR] Proses detector.py telah berhenti.")
+    except Exception as e:
+        print(f"[DETECTOR] ERROR saat meluncurkan detector.py: {e}")
+
 # ================= RUN =================
 if __name__ == "__main__":
     server_ip = get_server_base_url()
@@ -845,4 +912,11 @@ if __name__ == "__main__":
     print(f"  Server berjalan di: {server_ip}")
     print(f"  Akses dari HP/perangkat lain: {server_ip}")
     print(f"{'='*50}\n")
-    app.run(host="0.0.0.0", port=5000, debug=True, threaded=True)
+
+    # --- Auto-launch detector.py di thread terpisah ---
+    detector_thread = threading.Thread(target=_launch_detector, daemon=True)
+    detector_thread.start()
+    print("[APP] detector.py akan otomatis diluncurkan dalam 3 detik...")
+
+    # --- Jalankan Flask (debug=False agar tidak fork proses ganda di Raspi) ---
+    app.run(host="0.0.0.0", port=5000, debug=False, threaded=True)

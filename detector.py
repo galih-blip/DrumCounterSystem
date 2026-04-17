@@ -36,6 +36,10 @@ FRAME_SKIP   = 0      # JANGAN diubah ke 1 — bisa melewatkan momen crossing!
 USE_GPU      = True   # Pakai CUDA GPU jika tersedia (otomatis fallback ke CPU)
 # ============================================================
 
+# Mode HEADLESS: aktif saat dijalankan via SSH tanpa display / dari app.py
+# Diset otomatis oleh app.py, atau set manual: DETECTOR_HEADLESS=1 python detector.py
+HEADLESS = os.environ.get("DETECTOR_HEADLESS", "0") == "1"
+
 COUNTS_FILE = "drum_counts.json"
 
 
@@ -48,11 +52,23 @@ def buka_kamera(index):
     Jika gagal, fallback ke backend lain.
     Flush 30 frame awal agar tidak hitam.
     """
-    backends = [
-        ("CAP_DSHOW", cv2.CAP_DSHOW),
-        ("CAP_MSMF",  cv2.CAP_MSMF),
-        ("Auto",      None),
-    ]
+    # Deteksi OS untuk memilih backend kamera yang tepat
+    import platform
+    is_linux = platform.system() == "Linux"
+
+    if is_linux:
+        # Raspi / Linux: gunakan V4L2
+        backends = [
+            ("CAP_V4L2", cv2.CAP_V4L2),
+            ("Auto",     None),
+        ]
+    else:
+        # Windows: gunakan DSHOW / MSMF
+        backends = [
+            ("CAP_DSHOW", cv2.CAP_DSHOW),
+            ("CAP_MSMF",  cv2.CAP_MSMF),
+            ("Auto",      None),
+        ]
 
     for bname, backend in backends:
         try:
@@ -282,7 +298,9 @@ def main():
     print(f"  Conf      : {CONFIDENCE}  |  imgsz : {INFER_SIZE}")
     print(f"  Garis     : axis={LINE_AXIS.upper()}, posisi={LINE_RATIO*100:.0f}%")
     print(f"  MinFrames : {MIN_FRAMES}  |  MinGerak : {MIN_MOVEMENT} px")
-    print("  Tekan Q untuk berhenti")
+    print(f"  Mode      : {'HEADLESS (SSH/no-display)' if HEADLESS else 'GUI (dengan jendela kamera)'}")
+    if not HEADLESS:
+        print("  Tekan Q untuk berhenti")
     print("=" * 60)
 
     while True:
@@ -445,12 +463,18 @@ def main():
             send_to_server(counts["daily"], counts["monthly"], counts.get("yearly", 0), immediate=False)
             last_send = time.time()
 
-        cv2.imshow("Drum Counter — Tekan Q untuk berhenti", frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
+        # ── Tampilkan / Mode Headless ──
+        if HEADLESS:
+            # Headless (SSH/Raspi tanpa monitor): tidak ada GUI, langsung lanjut
+            pass
+        else:
+            cv2.imshow("Drum Counter — Tekan Q untuk berhenti", frame)
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
 
     cap.release()
-    cv2.destroyAllWindows()
+    if not HEADLESS:
+        cv2.destroyAllWindows()
     save_counts(counts)
     print("\n[INFO] Detektor dihentikan.")
     print(f"  Total hari ini : {counts['daily']} drum")
