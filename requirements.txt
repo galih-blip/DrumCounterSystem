@@ -1,8 +1,27 @@
+# ===================================================================
+# requirements.txt — Drum Counter System (Raspberry Pi 5 / Windows)
+# ===================================================================
+
 flask
 flask-cors
-# Gunakan opencv-python-headless di Raspi (lebih ringan, tanpa GTK/Qt)
-# Gunakan opencv-python di Windows (untuk jendela kamera GUI)
-opencv-python-headless
-numpy
 requests
+numpy
+
+# OpenCV:
+#   - Raspberry Pi (SSH/headless): gunakan opencv-python-headless
+#   - Windows (GUI): ganti ke opencv-python
+opencv-python-headless
+
+# YOLO & PyTorch
 ultralytics
+
+# PyTorch (CPU-only untuk Raspberry Pi):
+#   Di Raspi, install dengan perintah khusus:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#
+#   Di Windows (GPU CUDA):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu118
+#
+# Baris di bawah hanya untuk Windows CPU fallback:
+# torch
+# torchvision

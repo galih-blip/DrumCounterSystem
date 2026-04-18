@@ -140,38 +140,156 @@
       </div>
     </div>
 
-    <!-- Reset Section -->
-    <div class="section-header">
-      <h2>📊 Rekap & Grafik Produksi</h2>
-      <button class="btn-reset" onclick="konfirmasiReset()" id="btnReset">
-        🔄 Reset Hitungan
+    <!-- ===== TAB NAVIGATION ===== -->
+    <div class="dash-tabs">
+      <button class="dash-tab active" id="tabRekap" onclick="switchTab('rekap')">
+        📊 Rekap &amp; Grafik
+      </button>
+      <button class="dash-tab" id="tabKamera" onclick="switchTab('kamera')">
+        📷 Kamera Detektor
       </button>
     </div>
 
-    <!-- Content Grid -->
-    <div class="content">
-      <!-- Table -->
-      <div class="table-box">
-        <div class="box-title">Rekap Harian</div>
-        <table>
-          <thead>
-            <tr>
-              <th>Tanggal</th>
-              <th>Total Drum</th>
-            </tr>
-          </thead>
-          <tbody id="rekapTable">
-            <tr><td colspan="2" style="text-align:center;color:var(--text-muted);padding:24px">Belum ada data</td></tr>
-          </tbody>
-        </table>
+    <!-- ===== PANEL REKAP & GRAFIK ===== -->
+    <div id="panelRekap">
+      <!-- Section Header -->
+      <div class="section-header" style="margin-top:0">
+        <h2>📊 Rekap &amp; Grafik Produksi</h2>
+        <button class="btn-reset" onclick="konfirmasiReset()" id="btnReset">
+          🔄 Reset Hitungan
+        </button>
       </div>
 
-      <!-- Chart -->
-      <div class="chart-box">
-        <div class="box-title">Grafik Produksi Bulanan</div>
-        <canvas id="monthlyChart"></canvas>
+      <!-- Content Grid -->
+      <div class="content">
+        <!-- Table -->
+        <div class="table-box">
+          <div class="box-title">Rekap Harian</div>
+          <table>
+            <thead>
+              <tr>
+                <th>Tanggal</th>
+                <th>Total Drum</th>
+              </tr>
+            </thead>
+            <tbody id="rekapTable">
+              <tr><td colspan="2" style="text-align:center;color:var(--text-muted);padding:24px">Belum ada data</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Chart -->
+        <div class="chart-box">
+          <div class="box-title">Grafik Produksi Bulanan</div>
+          <canvas id="monthlyChart"></canvas>
+        </div>
       </div>
     </div>
+
+    <!-- ===== PANEL KAMERA DETEKTOR ===== -->
+    <div id="panelKamera" class="hidden">
+      <div class="camera-section">
+
+        <!-- Camera section header -->
+        <div class="section-header" style="margin-top:0;margin-bottom:20px">
+          <h2>📷 Kamera Detektor Live</h2>
+          <div class="cam-status-pill" id="camStatusPill">
+            <span class="cam-dot" id="camDot"></span>
+            <span id="camStatusText">Menghubungkan...</span>
+          </div>
+        </div>
+
+        <!-- Camera Grid -->
+        <div class="camera-grid">
+
+          <!-- Live Feed -->
+          <div class="camera-feed-box">
+            <div class="cam-feed-header">
+              <span>🎥 Live Feed — detector.py (YOLOv8)</span>
+              <span class="cam-fps-badge" id="camFpsBadge">— FPS</span>
+            </div>
+            <div class="cam-feed-wrap">
+              <img id="cameraStream"
+                   src="/camera-feed"
+                   alt="Live camera feed dari detector.py"
+                   class="cam-feed-img"
+                   onerror="onCamError()"
+                   onload="onCamLoad()">
+              <!-- Overlay offline -->
+              <div class="cam-offline-overlay" id="camOfflineOverlay">
+                <div class="cam-offline-icon">📷</div>
+                <div class="cam-offline-title">Kamera Tidak Aktif</div>
+                <div class="cam-offline-msg">Detektor sedang tidak berjalan atau kamera tidak tersambung ke server.</div>
+              </div>
+            </div>
+            <!-- Info bar bawah feed -->
+            <div class="cam-info-bar">
+              <span id="camBackendInfo">Backend: —</span>
+              <span id="camIndexInfo">Index: —</span>
+              <span id="camTimeInfo">—</span>
+            </div>
+          </div>
+
+          <!-- Info Panel Kanan -->
+          <div class="camera-info-panel">
+
+            <!-- Status Detektor -->
+            <div class="cam-info-card">
+              <div class="cam-info-card-title">⚙️ Status Detektor</div>
+              <div class="cam-info-rows">
+                <div class="cam-info-row">
+                  <span class="cam-info-label">Status</span>
+                  <span class="cam-info-val" id="detStatus">—</span>
+                </div>
+                <div class="cam-info-row">
+                  <span class="cam-info-label">Backend Kamera</span>
+                  <span class="cam-info-val" id="detBackend">—</span>
+                </div>
+                <div class="cam-info-row">
+                  <span class="cam-info-label">Kamera Index</span>
+                  <span class="cam-info-val" id="detIndex">—</span>
+                </div>
+                <div class="cam-info-row">
+                  <span class="cam-info-label">FPS Detektor</span>
+                  <span class="cam-info-val" id="detFps">—</span>
+                </div>
+                <div class="cam-info-row">
+                  <span class="cam-info-label">Frame Tersedia</span>
+                  <span class="cam-info-val" id="detFrame">—</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Hitungan Aktif -->
+            <div class="cam-info-card">
+              <div class="cam-info-card-title">🔢 Hitungan Aktif</div>
+              <div class="cam-count-rows">
+                <div class="cam-count-item">
+                  <span class="cam-count-label">Hari Ini</span>
+                  <span class="cam-count-val" id="camDaily">0</span>
+                </div>
+                <div class="cam-count-item">
+                  <span class="cam-count-label">Bulan Ini</span>
+                  <span class="cam-count-val" id="camMonthly">0</span>
+                </div>
+                <div class="cam-count-item">
+                  <span class="cam-count-label">Tahun Ini</span>
+                  <span class="cam-count-val" id="camYearly">0</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Informasi -->
+            <div class="cam-info-card cam-info-note">
+              <div class="cam-info-card-title">ℹ️ Informasi</div>
+              <p>Live feed ini menampilkan output langsung dari <strong>detector.py</strong> (YOLOv8) yang berjalan di server — termasuk bounding box deteksi drum, ID tracking, garis hitung, dan info FPS realtime.</p>
+              <p style="margin-top:8px">Jika layar hitam atau tidak muncul, pastikan detektor aktif dan kamera tersambung ke server.</p>
+            </div>
+
+          </div><!-- /camera-info-panel -->
+        </div><!-- /camera-grid -->
+      </div><!-- /camera-section -->
+    </div><!-- /panelKamera -->
 
   </main>
 </div>
@@ -181,5 +299,139 @@
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="/static/script.js"></script>
+
+<script>
+/* ===== TAB SWITCHING ===== */
+function switchTab(tab) {
+  const panelRekap  = document.getElementById('panelRekap');
+  const panelKamera = document.getElementById('panelKamera');
+  const tabRekap    = document.getElementById('tabRekap');
+  const tabKamera   = document.getElementById('tabKamera');
+
+  if (tab === 'rekap') {
+    panelRekap.classList.remove('hidden');
+    panelKamera.classList.add('hidden');
+    tabRekap.classList.add('active');
+    tabKamera.classList.remove('active');
+    // Hentikan polling kamera saat tidak ditampilkan
+    stopCameraPolling();
+  } else {
+    panelRekap.classList.add('hidden');
+    panelKamera.classList.remove('hidden');
+    tabRekap.classList.remove('active');
+    tabKamera.classList.add('active');
+    // Mulai polling status kamera
+    startCameraPolling();
+    updateCamTime();
+  }
+}
+
+/* ===== CAMERA STATUS POLLING ===== */
+let _camPollInterval  = null;
+let _camTimeInterval  = null;
+let _camLoaded        = false;
+
+function startCameraPolling() {
+  pollCameraStatus();
+  _camPollInterval = setInterval(pollCameraStatus, 3000);
+  _camTimeInterval = setInterval(updateCamTime, 1000);
+}
+
+function stopCameraPolling() {
+  if (_camPollInterval) { clearInterval(_camPollInterval); _camPollInterval = null; }
+  if (_camTimeInterval) { clearInterval(_camTimeInterval); _camTimeInterval = null; }
+}
+
+function pollCameraStatus() {
+  fetch('/camera-status')
+    .then(r => r.json())
+    .then(data => {
+      const running   = data.running;
+      const hasFrame  = data.has_frame;
+      const backend   = data.backend || '—';
+      const index     = data.index !== null && data.index !== undefined ? data.index : '—';
+      const fps       = data.fps ? data.fps.toFixed(1) : '—';
+
+      // Status pill
+      const pill    = document.getElementById('camStatusPill');
+      const dot     = document.getElementById('camDot');
+      const txtEl   = document.getElementById('camStatusText');
+      if (running && hasFrame) {
+        pill.className = 'cam-status-pill cam-online';
+        dot.style.background  = '#22c55e';
+        txtEl.textContent = 'Aktif & Streaming';
+        document.getElementById('camOfflineOverlay').style.display = 'none';
+      } else if (running) {
+        pill.className = 'cam-status-pill cam-warn';
+        dot.style.background  = '#f59e0b';
+        txtEl.textContent = 'Detektor Aktif – menunggu frame...';
+      } else {
+        pill.className = 'cam-status-pill cam-offline';
+        dot.style.background  = '#ef4444';
+        txtEl.textContent = 'Detektor Tidak Aktif';
+        document.getElementById('camOfflineOverlay').style.display = 'flex';
+      }
+
+      // Status rows
+      setDetEl('detStatus',  running ? '🟢 Berjalan' : '🔴 Mati');
+      setDetEl('detBackend', backend);
+      setDetEl('detIndex',   index !== '—' ? `index ${index}` : '—');
+      setDetEl('detFps',     fps !== '—' ? `${fps} fps` : '—');
+      setDetEl('detFrame',   hasFrame ? '✅ Frame tersedia' : '❌ Tidak ada frame');
+
+      // Info bar
+      document.getElementById('camBackendInfo').textContent = `Backend: ${backend}`;
+      document.getElementById('camIndexInfo').textContent   = `Index: ${index}`;
+      document.getElementById('camFpsBadge').textContent    = fps !== '—' ? `${fps} FPS` : '— FPS';
+    })
+    .catch(() => {
+      setDetEl('detStatus', '⚠️ Tidak terhubung');
+    });
+
+  // Sync hitungan drum ke panel kamera
+  if (typeof drum_daily !== 'undefined') {
+    setDetEl('camDaily',   drum_daily   || 0);
+    setDetEl('camMonthly', drum_monthly || 0);
+    setDetEl('camYearly',  drum_yearly  || 0);
+  } else {
+    fetch('/drum-data')
+      .then(r => r.json())
+      .then(d => {
+        setDetEl('camDaily',   d.daily   || 0);
+        setDetEl('camMonthly', d.monthly || 0);
+        setDetEl('camYearly',  d.yearly  || 0);
+      })
+      .catch(() => {});
+  }
+}
+
+function setDetEl(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+function updateCamTime() {
+  const now = new Date();
+  const ts  = now.toLocaleTimeString('id-ID', { hour12: false });
+  const el  = document.getElementById('camTimeInfo');
+  if (el) el.textContent = ts;
+}
+
+function onCamLoad() {
+  _camLoaded = true;
+  document.getElementById('camOfflineOverlay').style.display = 'none';
+}
+
+function onCamError() {
+  document.getElementById('camOfflineOverlay').style.display = 'flex';
+  // Coba reload stream setiap 5 detik jika error
+  setTimeout(() => {
+    const img = document.getElementById('cameraStream');
+    if (img) {
+      img.src = '/camera-feed?' + Date.now();
+    }
+  }, 5000);
+}
+</script>
 </body>
 </html>

@@ -7,6 +7,7 @@ import time
 import threading
 import queue
 import numpy as np
+import platform
 from ultralytics import YOLO
 
 # ============================================================
@@ -14,56 +15,51 @@ from ultralytics import YOLO
 # ============================================================
 MODEL_PATH       = "best.pt"
 SERVER_URL       = "http://localhost:5000"
-CAMERA_INDEX     = 1           # ← Dipakai di Windows. Di Linux/Raspi: auto-deteksi
+CAMERA_INDEX     = 1           # ← Di Windows: ganti jika perlu. Di Linux/Raspi: auto-deteksi
 CONFIDENCE       = 0.40
-SEND_INTERVAL    = 0.3   # Heartbeat interval (detik) — untuk sinkronisasi rutin
+SEND_INTERVAL    = 0.3   # Heartbeat interval (detik)
 RESET_FLAG_FILE  = "reset.flag"
 
 # ── Garis Hitung ──────────────────────────────────────────
-# LINE_AXIS = "y"  → garis HORIZONTAL (conveyor kiri-kanan)
-# LINE_AXIS = "x"  → garis VERTIKAL   (conveyor atas-bawah)
 LINE_AXIS  = "y"
-LINE_RATIO = 0.5   # 0.5 = tengah layar
+LINE_RATIO = 0.5
 
-# ── Tracker (optimalkan untuk conveyor cepat) ─────────────
-TRACKER_MAX_DIST = 90    # Jarak max px antar frame (disesuaikan resolusi 640x480)
-MIN_FRAMES       = 1     # Minimal 1 frame terdeteksi langsung dihitung
-MIN_MOVEMENT     = 3     # Minimal 3px gerakan (diperlonggar dari 5px)
+# ── Tracker ────────────────────────────────────────────────
+TRACKER_MAX_DIST = 200
+MIN_FRAMES       = 2
+MIN_MOVEMENT     = 25
 
 # ── Performa YOLO ──────────────────────────────────────────
-INFER_SIZE   = 320    # 320=TERCEPAT, 416=seimbang, 640=terbaik akurasi
-FRAME_SKIP   = 0      # JANGAN diubah ke 1 — bisa melewatkan momen crossing!
-USE_GPU      = True   # Pakai CUDA GPU jika tersedia (otomatis fallback ke CPU)
+INFER_SIZE   = 320
+FRAME_SKIP   = 0
+USE_GPU      = True
+
+# ── Frame streaming ke web ─────────────────────────────────
+LATEST_FRAME_FILE    = "latest_frame.jpg"   # File shared dengan Flask
+FRAME_SEND_INTERVAL  = 0.08   # ~12 fps untuk web view
 # ============================================================
 
-# Mode HEADLESS: aktif saat dijalankan via SSH tanpa display / dari app.py
-# Diset otomatis oleh app.py, atau set manual: DETECTOR_HEADLESS=1 python detector.py
+# Mode HEADLESS: aktif saat dijalankan via SSH tanpa display
 HEADLESS = os.environ.get("DETECTOR_HEADLESS", "0") == "1"
 
 COUNTS_FILE = "drum_counts.json"
 
+IS_LINUX = platform.system() == "Linux"
 
 # ============================================================
-# BUKA KAMERA — Paksa DSHOW + MJPG (terbukti dari diagnosa)
+# BUKA KAMERA
 # ============================================================
 def buka_kamera(index):
     """
-    Buka kamera dengan CAP_DSHOW (diutamakan di Windows).
-    Jika gagal, fallback ke backend lain.
-    Flush 30 frame awal agar tidak hitam.
+    Buka kamera dengan backend yang sesuai OS.
+    Di Linux/Raspi: V4L2. Di Windows: DSHOW/MSMF.
     """
-    # Deteksi OS untuk memilih backend kamera yang tepat
-    import platform
-    is_linux = platform.system() == "Linux"
-
-    if is_linux:
-        # Raspi / Linux: gunakan V4L2
+    if IS_LINUX:
         backends = [
             ("CAP_V4L2", cv2.CAP_V4L2),
             ("Auto",     None),
         ]
     else:
-        # Windows: gunakan DSHOW / MSMF
         backends = [
             ("CAP_DSHOW", cv2.CAP_DSHOW),
             ("CAP_MSMF",  cv2.CAP_MSMF),
@@ -83,24 +79,22 @@ def buka_kamera(index):
                 cap.release()
                 continue
 
-            # Paksa codec MJPEG (cegah frame hitam di banyak webcam)
+            # Paksa codec MJPEG
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH,  640)   # Turun dari 1280 → lebih cepat
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)   # Turun dari 720  → lebih cepat
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH,  640)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
             cap.set(cv2.CAP_PROP_BUFFERSIZE,   1)
-            cap.set(cv2.CAP_PROP_FPS,          30)    # Target 30 FPS
+            cap.set(cv2.CAP_PROP_FPS,          30)
 
-            # Tunggu kamera hangat
             time.sleep(1.0)
 
-            # Flush 40 frame agar buffer bersih (cegah hitam)
+            # Flush 40 frame agar buffer bersih
             ok_count = 0
             for _ in range(40):
                 ret, frame = cap.read()
                 if ret and frame is not None and np.mean(frame) > 5:
                     ok_count += 1
 
-            # Baca satu frame final untuk verifikasi
             ret, frame = cap.read()
             if ret and frame is not None:
                 mean_val = np.mean(frame)
@@ -126,16 +120,13 @@ def buka_kamera(index):
 # ============================================================
 def cari_kamera_linux():
     """
-    Scan /dev/video0 s.d. /dev/video4 untuk menemukan
-    device yang betul-betul bisa baca frame (bukan metadata/control device).
-    Return index pertama yang berhasil.
+    Scan /dev/video0..4 untuk menemukan device yang bisa baca frame.
     """
-    import platform
-    if platform.system() != "Linux":
-        return CAMERA_INDEX  # Windows: pakai config default
+    if not IS_LINUX:
+        return CAMERA_INDEX
 
     print("[CAM] Linux terdeteksi — auto-scan kamera di /dev/video0..4 ...")
-    for idx in range(5):  # Coba video0, video1, video2, video3, video4
+    for idx in range(5):
         try:
             cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
             if not cap.isOpened():
@@ -147,11 +138,11 @@ def cari_kamera_linux():
                 print(f"[CAM] Kamera ditemukan di index={idx} (/dev/video{idx})")
                 return idx
             else:
-                print(f"[CAM] /dev/video{idx} terbuka tapi tidak bisa baca frame (bukan kamera)")
+                print(f"[CAM] /dev/video{idx} terbuka tapi tidak bisa baca frame")
         except Exception as e:
             print(f"[CAM] /dev/video{idx} error: {e}")
 
-    print("[CAM] WARN: Tidak ada kamera yang ditemukan via auto-scan, fallback ke index 0")
+    print("[CAM] WARN: Tidak ada kamera ditemukan, fallback ke index 0")
     return 0
 
 
@@ -191,14 +182,17 @@ def check_reset_flag(counts):
             os.remove(RESET_FLAG_FILE)
             counts["daily"]   = 0
             counts["monthly"] = 0
-            counts["yearly"]  = 0   # FIX: reset tahunan juga saat tombol reset web ditekan
+            counts["yearly"]  = 0
             save_counts(counts)
             print("[INFO] ✔ Reset dari web — daily, monthly & yearly direset ke 0")
         except Exception as e:
             print(f"[WARN] Gagal proses reset flag: {e}")
     return counts
 
-# Thread pengiriman ke server (non-blocking)
+
+# ============================================================
+# THREAD PENGIRIMAN KE SERVER (NON-BLOCKING)
+# ============================================================
 _send_queue = queue.Queue(maxsize=10)
 
 def _sender_worker():
@@ -218,9 +212,8 @@ def _sender_worker():
 threading.Thread(target=_sender_worker, daemon=True).start()
 
 def send_to_server(daily, monthly, yearly, immediate=False):
-    """Kirim data ke server. immediate=True = prioritas tinggi (drum baru dihitung)."""
+    """Kirim data ke server. immediate=True = prioritas tinggi."""
     try:
-        # Jika immediate, kosongkan antrian lama agar data terbaru langsung masuk
         if immediate:
             while not _send_queue.empty():
                 try: _send_queue.get_nowait()
@@ -229,26 +222,108 @@ def send_to_server(daily, monthly, yearly, immediate=False):
     except queue.Full:
         pass
 
+def report_camera_status(index, backend, fps):
+    """Laporkan status kamera ke Flask setelah berhasil dibuka."""
+    try:
+        requests.post(SERVER_URL + "/detector-status",
+                      json={"running": True, "index": index, "backend": backend, "fps": fps},
+                      timeout=2.0)
+    except Exception:
+        pass
+
+
+# ============================================================
+# THREAD PENGIRIMAN FRAME KE FLASK (NON-BLOCKING)
+# ============================================================
+_frame_queue = queue.Queue(maxsize=2)
+_last_frame_send = [0.0]
+
+def _frame_sender_worker():
+    while True:
+        item = _frame_queue.get()
+        if item is None:
+            break
+        try:
+            requests.post(SERVER_URL + "/push-frame",
+                          data=item,
+                          headers={"Content-Type": "image/jpeg"},
+                          timeout=0.5)
+        except Exception:
+            pass
+        _frame_queue.task_done()
+
+threading.Thread(target=_frame_sender_worker, daemon=True).start()
+
+def save_frame_to_file(frame_bgr):
+    """
+    Simpan frame ke latest_frame.jpg.
+    Ini adalah mekanisme utama untuk live streaming ke web.
+    Bekerja baik di headless (SSH) maupun GUI mode.
+    """
+    now = time.time()
+    if now - _last_frame_send[0] < FRAME_SEND_INTERVAL:
+        return
+    _last_frame_send[0] = now
+    try:
+        small = cv2.resize(frame_bgr, (640, 480)) if frame_bgr.shape[1] > 640 else frame_bgr
+        ret, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        if ret:
+            # Tulis ke file sementara lalu rename (atomic write — cegah file corrupt)
+            tmp_file = LATEST_FRAME_FILE + ".tmp"
+            with open(tmp_file, "wb") as f:
+                f.write(buf.tobytes())
+            os.replace(tmp_file, LATEST_FRAME_FILE)  # atomic di Linux & Windows
+    except Exception:
+        pass
+
+def send_frame_to_server(frame_bgr):
+    """Kirim frame ke Flask via HTTP (tambahan, untuk sinkronisasi cepat jika headless)."""
+    if not HEADLESS:
+        return
+    try:
+        small = cv2.resize(frame_bgr, (640, 480)) if frame_bgr.shape[1] > 640 else frame_bgr
+        ret, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        if ret:
+            jpeg_bytes = buf.tobytes()
+            try:
+                while not _frame_queue.empty():
+                    try: _frame_queue.get_nowait()
+                    except: break
+                _frame_queue.put_nowait(jpeg_bytes)
+            except queue.Full:
+                pass
+    except Exception:
+        pass
+
 
 # ============================================================
 # CENTROID TRACKER
 # ============================================================
 class CentroidTracker:
-    def __init__(self, max_dist=180):
-        self.tracks   = {}
-        self.next_id  = 0
+    def __init__(self, max_dist=200, max_disappeared=15):
+        self.tracks  = {}
+        self.disappeared = {}
+        self.next_id = 0
         self.max_dist = max_dist
+        self.max_disappeared = max_disappeared
 
     def update(self, detections):
-        new_tracks = {}
-        used_ids   = set()
+        if len(detections) == 0:
+            for tid in list(self.tracks.keys()):
+                self.disappeared[tid] += 1
+                if self.disappeared[tid] > self.max_disappeared:
+                    del self.tracks[tid]
+                    del self.disappeared[tid]
+            return self.tracks
+
+        matched_tracks = set()
 
         for (cx, cy) in detections:
             best_id   = None
             best_dist = self.max_dist
 
             for tid, info in self.tracks.items():
-                if tid in used_ids:
+                if tid in matched_tracks:
                     continue
                 tx, ty = info["centroid"]
                 dist = np.hypot(cx - tx, cy - ty)
@@ -257,26 +332,32 @@ class CentroidTracker:
                     best_id   = tid
 
             if best_id is not None:
-                old = self.tracks[best_id]
-                new_tracks[best_id] = {
-                    "centroid" : (cx, cy),
-                    "prev"     : old["centroid"],
-                    "first_pos": old["first_pos"],
-                    "frames"   : old["frames"] + 1,
-                    "counted"  : old["counted"]
-                }
-                used_ids.add(best_id)
+                # Update jejak lama
+                self.tracks[best_id]["prev"] = self.tracks[best_id]["centroid"]
+                self.tracks[best_id]["centroid"] = (cx, cy)
+                self.tracks[best_id]["frames"] += 1
+                self.disappeared[best_id] = 0
+                matched_tracks.add(best_id)
             else:
-                new_tracks[self.next_id] = {
+                # Buat ID baru
+                self.tracks[self.next_id] = {
                     "centroid" : (cx, cy),
                     "prev"     : (cx, cy),
                     "first_pos": (cx, cy),
                     "frames"   : 1,
                     "counted"  : False
                 }
+                self.disappeared[self.next_id] = 0
                 self.next_id += 1
 
-        self.tracks = new_tracks
+        # Tambah waktu menghilang untuk yang tidak terdeteksi
+        for tid in list(self.tracks.keys()):
+            if tid not in matched_tracks:
+                self.disappeared[tid] += 1
+                if self.disappeared[tid] > self.max_disappeared:
+                    del self.tracks[tid]
+                    del self.disappeared[tid]
+
         return self.tracks
 
 
@@ -288,14 +369,12 @@ def main():
         print(f"[ERROR] Model '{MODEL_PATH}' tidak ditemukan!")
         return
 
-    # Device
     import torch
     device = "cuda" if (USE_GPU and torch.cuda.is_available()) else "cpu"
     print(f"[INFO] Memuat model YOLOv8 → device={device} ...")
     model = YOLO(MODEL_PATH)
     model.to(device)
 
-    # Warmup agar inferensi pertama tidak lambat
     dummy = np.zeros((INFER_SIZE, INFER_SIZE, 3), dtype=np.uint8)
     model(dummy, conf=CONFIDENCE, imgsz=INFER_SIZE, verbose=False)
     print("[INFO] Model warmup selesai.")
@@ -304,20 +383,17 @@ def main():
     counts  = load_counts()
     tracker = CentroidTracker(max_dist=TRACKER_MAX_DIST)
 
-    # Auto-deteksi kamera (di Linux/Raspi scan otomatis, di Windows pakai CAMERA_INDEX)
-    import platform
-    cam_index = cari_kamera_linux() if platform.system() == "Linux" else CAMERA_INDEX
+    cam_index = cari_kamera_linux() if IS_LINUX else CAMERA_INDEX
 
-    # Buka kamera
     cap, cam_backend = buka_kamera(cam_index)
     if cap is None:
         print("\n[ERROR] Semua percobaan buka kamera GAGAL!")
-        if platform.system() == "Linux":
+        if IS_LINUX:
             print("  Solusi di Raspi:")
             print("  1. Cek kamera terpasang: ls /dev/video*")
             print("  2. Lihat detail device: v4l2-ctl --list-devices")
             print("  3. Pastikan user dalam grup video: sudo usermod -aG video $USER")
-            print("  4. Ganti CAMERA_INDEX manual di detector.py (coba 0, 1, atau 2)")
+            print(f"  4. Ganti CAMERA_INDEX manual di detector.py (coba 0, 1, atau 2)")
         else:
             print("  Solusi di Windows:")
             print("  1. Tutup semua aplikasi yang menggunakan kamera (Zoom, Teams, dll)")
@@ -325,19 +401,23 @@ def main():
             print(f"  3. Ganti CAMERA_INDEX di detector.py (coba 0, 1, atau 2)")
         return
 
-    last_send  = time.time()
-    last_date  = datetime.date.today()
-    last_month = datetime.date.today().month
-    last_year  = datetime.date.today().year
-    frame_num  = 0
-    fps_timer  = time.time()
-    fps        = 0.0
-    fps_count  = 0
+    # Laporkan status kamera ke Flask
+    report_camera_status(cam_index, cam_backend, 0.0)
+
+    last_send   = time.time()
+    last_date   = datetime.date.today()
+    last_month  = datetime.date.today().month
+    last_year   = datetime.date.today().year
+    frame_num   = 0
+    fps_timer   = time.time()
+    fps         = 0.0
+    fps_count   = 0
+    fps_report_timer = time.time()  # untuk laporan FPS berkala ke Flask
 
     print("=" * 60)
     print("  DRUM COUNTER — CONVEYOR MODE [FAST]")
     print(f"  Server    : {SERVER_URL}")
-    print(f"  Kamera    : index={CAMERA_INDEX}, backend={cam_backend}")
+    print(f"  Kamera    : index={cam_index}, backend={cam_backend}")
     print(f"  Device    : {device.upper()}")
     print(f"  Conf      : {CONFIDENCE}  |  imgsz : {INFER_SIZE}")
     print(f"  Garis     : axis={LINE_AXIS.upper()}, posisi={LINE_RATIO*100:.0f}%")
@@ -348,27 +428,22 @@ def main():
     print("=" * 60)
 
     while True:
-        # ── Baca frame (langsung, tanpa threading agar tidak hitam) ──
         ret, frame = cap.read()
         if not ret or frame is None:
             print("[WARN] Gagal baca frame, mencoba lagi...")
             time.sleep(0.05)
             continue
 
-        # Lewati frame jika masih hitam (pemanasan awal)
         if np.mean(frame) < 3:
             continue
 
         frame_num += 1
         h, w = frame.shape[:2]
 
-        # Posisi garis hitung
         line_pos = int(h * LINE_RATIO) if LINE_AXIS == "y" else int(w * LINE_RATIO)
 
-        # ── Cek reset flag dari web ──
         counts = check_reset_flag(counts)
 
-        # ── Auto-reset harian / bulanan / tahunan ──
         today = datetime.date.today()
         if today != last_date:
             print(f"[INFO] Hari baru! Reset harian ({counts['daily']} drum kemarin)")
@@ -390,7 +465,7 @@ def main():
             save_counts(counts)
 
         # ── YOLO Inferensi ──
-        run_yolo = (FRAME_SKIP == 0) or (frame_num % (FRAME_SKIP + 1) == 0)
+        run_yolo   = (FRAME_SKIP == 0) or (frame_num % (FRAME_SKIP + 1) == 0)
         centroids  = []
         boxes_draw = []
 
@@ -407,10 +482,8 @@ def main():
                 centroids.append((cx, cy))
                 boxes_draw.append((x1, y1, x2, y2, label, conf_val))
 
-        # ── Update Tracker ──
         tracks = tracker.update(centroids)
 
-        # ── Gambar Bounding Box ──
         for (x1, y1, x2, y2, label, conf_val) in boxes_draw:
             cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
             tag = f"{label} {conf_val:.2f}"
@@ -419,29 +492,24 @@ def main():
             cv2.putText(frame, tag, (x1 + 2, y1 - 3),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 2)
 
-        # ── Logika Hitung Crossing ──
-        # Sistem zona: drum dihitung saat masuk zona tengah (±10% garis)
-        # Lebih andal — tidak melewatkan saat FPS rendah atau drum cepat
         zone_size = int(h * 0.10) if LINE_AXIS == "y" else int(w * 0.10)
 
         for tid, info in tracks.items():
-            cx, cy  = info["centroid"]
-            px, py  = info["prev"]
-            frames  = info["frames"]
-            fx, fy  = info["first_pos"]
+            cx, cy = info["centroid"]
+            px, py = info["prev"]
+            frames = info["frames"]
+            fx, fy = info["first_pos"]
 
             if LINE_AXIS == "x":
                 total_move = abs(cx - fx)
-                in_zone    = abs(cx - line_pos) <= zone_size
-                was_out    = abs(px - line_pos) > zone_size
-                crossed    = (in_zone and was_out) or \
-                             (px < line_pos <= cx) or (px > line_pos >= cx)
+                # Objek dianggap melintasi garis jika posisi awalnya (fx) 
+                # di satu sisi garis, dan posisi akhirnya (cx) di sisi lain
+                crossed    = (fx < line_pos <= cx) or (fx > line_pos >= cx)
             else:
                 total_move = abs(cy - fy)
-                in_zone    = abs(cy - line_pos) <= zone_size
-                was_out    = abs(py - line_pos) > zone_size
-                crossed    = (in_zone and was_out) or \
-                             (py < line_pos <= cy) or (py > line_pos >= cy)
+                # Objek dianggap melintasi garis jika posisi awalnya (fy) 
+                # di satu sisi garis, dan posisi akhirnya (cy) di sisi lain
+                crossed    = (fy < line_pos <= cy) or (fy > line_pos >= cy)
 
             eligible = (frames >= MIN_FRAMES) and (total_move >= MIN_MOVEMENT)
 
@@ -453,7 +521,6 @@ def main():
                 save_counts(counts)
                 print(f"  ✔ Drum #{counts['daily']} tercatat! "
                       f"[gerak:{total_move}px | Bln:{counts['monthly']} | Thn:{counts['yearly']}]")
-                # ── KIRIM LANGSUNG ke server tanpa tunggu timer ──
                 send_to_server(counts["daily"], counts["monthly"],
                                counts.get("yearly", 0), immediate=True)
 
@@ -481,7 +548,7 @@ def main():
             fps_count = 0
             fps_timer = time.time()
 
-        # ── Panel Info (semi-transparan) ──
+        # ── Panel Info ──
         overlay = frame.copy()
         cv2.rectangle(overlay, (0, 0), (400, 145), (10, 10, 30), -1)
         frame = cv2.addWeighted(overlay, 0.70, frame, 0.30, 0)
@@ -502,16 +569,32 @@ def main():
         cv2.putText(frame, f"Deteksi: {len(centroids)} obj",
                     (w - 210, h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
 
-        # ── Kirim Heartbeat ke Server (sinkronisasi rutin) ──
+        # ── Heartbeat ke Server ──
         if time.time() - last_send >= SEND_INTERVAL:
             send_to_server(counts["daily"], counts["monthly"], counts.get("yearly", 0), immediate=False)
             last_send = time.time()
 
-        # ── Tampilkan / Mode Headless ──
-        if HEADLESS:
-            # Headless (SSH/Raspi tanpa monitor): tidak ada GUI, langsung lanjut
-            pass
-        else:
+        # ── Laporkan FPS ke Flask setiap 3 detik ──
+        if time.time() - fps_report_timer >= 3.0:
+            try:
+                import requests as _req
+                _req.post(SERVER_URL + "/detector-status",
+                          json={"running": True, "index": cam_index,
+                                "backend": cam_backend, "fps": round(fps, 1)},
+                          timeout=1.0)
+            except Exception:
+                pass
+            fps_report_timer = time.time()
+
+        # ── Simpan frame ke file (SELALU — baik headless maupun GUI) ──
+        # Ini adalah mekanisme utama live streaming ke web browser
+        save_frame_to_file(frame)
+
+        # ── Kirim frame via HTTP jika HEADLESS (tambahan untuk sinkronisasi cepat) ──
+        send_frame_to_server(frame)
+
+        # ── Tampilkan GUI (hanya jika bukan headless) ──
+        if not HEADLESS:
             cv2.imshow("Drum Counter — Tekan Q untuk berhenti", frame)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
