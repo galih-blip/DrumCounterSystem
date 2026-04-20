@@ -360,29 +360,29 @@ def signup():
     base_url = request.url_root.rstrip('/')
     link = f"{base_url}/activate/{token}"
 
-    # Kirim email di thread terpisah agar tidak memblokir respons ke user
-    def _send_activation_email():
-        try:
-            send_email(data["email"], token, base_url)
-        except Exception as e:
-            print(f"[ERROR EMAIL] GAGAL kirim ke {data['email']}")
-            print(f"[ERROR EMAIL] Tipe error  : {type(e).__name__}")
-            print(f"[ERROR EMAIL] Detail      : {e}")
-            print(f"[ERROR EMAIL] Kemungkinan : Raspi tidak ada akses internet / port SMTP diblokir")
-            print(f"")
-            print(f"{'='*60}")
-            print(f"  [LINK AKTIVASI MANUAL] Salin link ini dan buka di browser:")
-            print(f"  {link}")
-            print(f"{'='*60}")
-            # Simpan link aktivasi yang gagal ke file
-            save_pending_activation(token, data["email"], link)
-
-    threading.Thread(target=_send_activation_email, daemon=True).start()
-
-    return jsonify({
-        "success": True,
-        "message": "Pendaftaran berhasil! Email aktivasi sedang dikirim."
-    })
+    # Kirim email langsung dengan sinkron agar user tahu jika gagal (karena raspi offline)
+    try:
+        send_email(data["email"], token, base_url)
+        return jsonify({
+            "success": True,
+            "message": "Pendaftaran berhasil! Email aktivasi telah dikirim, silakan cek email Anda."
+        })
+    except Exception as e:
+        print(f"[ERROR EMAIL] GAGAL kirim ke {data['email']}")
+        print(f"[ERROR EMAIL] Tipe error  : {type(e).__name__}")
+        print(f"[ERROR EMAIL] Detail      : {e}")
+        print(f"[ERROR EMAIL] Kemungkinan : Raspi tidak ada akses internet atau SMTP timeout")
+        print(f"")
+        print(f"{'='*60}")
+        print(f"  [LINK AKTIVASI MANUAL] Salin link ini dan buka di browser:")
+        print(f"  {link}")
+        print(f"{'='*60}")
+        # Simpan link aktivasi yang gagal ke file agar admin bisa bantu aktivasi
+        save_pending_activation(token, data["email"], link)
+        return jsonify({
+            "success": True,
+            "message": "Pendaftaran berhasil disimpan, namun Raspberry Pi tidak dapat mengirim email otomatis (koneksi offline/timeout). Harap lapor ke Admin untuk meminta link aktivasi."
+        })
 
 # ================= AKTIVASI =================
 @app.route("/activate/<token>")
@@ -710,7 +710,7 @@ def send_email(to, token, base_url):
     msg.attach(MIMEText(text, "plain", "utf-8"))
     msg.attach(MIMEText(html, "html", "utf-8"))
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as s:
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=7) as s:
         s.login(SMTP_USER, SMTP_PASS)
         s.send_message(msg)
     print(f"[EMAIL] ✔ Berhasil dikirim ke {to}")
@@ -796,7 +796,7 @@ def send_email_admin(user_email, token, base_url):
     msg.attach(MIMEText(text, "plain", "utf-8"))
     msg.attach(MIMEText(html, "html", "utf-8"))
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as s:
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=7) as s:
         s.login(SMTP_USER, SMTP_PASS)
         s.send_message(msg)
     print(f"[EMAIL ADMIN] ✔ Notifikasi persetujuan terkirim")
