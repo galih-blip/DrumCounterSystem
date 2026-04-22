@@ -637,7 +637,7 @@ a{{color:#38bdf8}}
 
 # ================= EMAIL =================
 SMTP_USER = "drumcountersystem@gmail.com"
-SMTP_PASS = "tyqhtdlbafcvzyqc"
+SMTP_PASS = "nssxhpktjurqfmej"
 
 def send_email(to, token, base_url):
     """Kirim email aktivasi ke user — format HTML agar link bisa diklik dari HP."""
