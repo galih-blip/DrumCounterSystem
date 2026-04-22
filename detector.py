@@ -211,16 +211,23 @@ def _sender_worker():
 
 threading.Thread(target=_sender_worker, daemon=True).start()
 
+def _send_immediate(d, m, y):
+    try:
+        requests.post(SERVER_URL + "/update-count",
+                      json={"daily": d, "monthly": m, "yearly": y, "immediate": True},
+                      timeout=1.0)
+    except Exception:
+        pass
+
 def send_to_server(daily, monthly, yearly, immediate=False):
     """Kirim data ke server. immediate=True = prioritas tinggi."""
-    try:
-        if immediate:
-            while not _send_queue.empty():
-                try: _send_queue.get_nowait()
-                except: break
-        _send_queue.put_nowait((daily, monthly, yearly, immediate))
-    except queue.Full:
-        pass
+    if immediate:
+        threading.Thread(target=_send_immediate, args=(daily, monthly, yearly), daemon=True).start()
+    else:
+        try:
+            _send_queue.put_nowait((daily, monthly, yearly, immediate))
+        except queue.Full:
+            pass
 
 def report_camera_status(index, backend, fps):
     """Laporkan status kamera ke Flask setelah berhasil dibuka."""
@@ -502,27 +509,24 @@ def main():
 
             if LINE_AXIS == "x":
                 total_move = abs(cx - fx)
-                # Objek dianggap melintasi garis jika posisi awalnya (fx) 
-                # di satu sisi garis, dan posisi akhirnya (cx) di sisi lain
-                crossed    = (fx < line_pos <= cx) or (fx > line_pos >= cx)
+                crossed    = True  # Bypass garis agar langsung dihitung detik itu juga
             else:
                 total_move = abs(cy - fy)
-                # Objek dianggap melintasi garis jika posisi awalnya (fy) 
-                # di satu sisi garis, dan posisi akhirnya (cy) di sisi lain
-                crossed    = (fy < line_pos <= cy) or (fy > line_pos >= cy)
+                crossed    = True  # Bypass garis agar langsung dihitung detik itu juga
 
-            eligible = (frames >= MIN_FRAMES) and (total_move >= MIN_MOVEMENT)
+            # Langsung hitung asalkan terdeteksi stabil (minimal 2 frame berturut-turut)
+            eligible = (frames >= MIN_FRAMES)
 
-            if eligible and crossed and not info["counted"]:
+            if eligible and not info["counted"]:
                 counts["daily"]   += 1
                 counts["monthly"] += 1
                 counts["yearly"]   = counts.get("yearly", 0) + 1
                 info["counted"]    = True
+                send_to_server(counts["daily"], counts["monthly"],
+                               counts.get("yearly", 0), immediate=True)
                 save_counts(counts)
                 print(f"  ✔ Drum #{counts['daily']} tercatat! "
                       f"[gerak:{total_move}px | Bln:{counts['monthly']} | Thn:{counts['yearly']}]")
-                send_to_server(counts["daily"], counts["monthly"],
-                               counts.get("yearly", 0), immediate=True)
 
             id_color = (0, 255, 100) if eligible else (0, 200, 255)
             if info["counted"]:

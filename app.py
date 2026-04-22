@@ -995,10 +995,16 @@ def update_count():
         drum_data["yearly"]  != old_yearly):
         date_key  = now.strftime("%Y-%m-%d")
         month_key = now.strftime("%Y-%m")
-        history = load_history()
-        history["daily"][date_key]    = drum_data["daily"]
-        history["monthly"][month_key] = drum_data["monthly"]
-        save_history(history)
+        d_val = drum_data["daily"]
+        m_val = drum_data["monthly"]
+        
+        def save_bg():
+            with db_lock:
+                history = load_history()
+                history["daily"][date_key]    = d_val
+                history["monthly"][month_key] = m_val
+                save_history(history)
+        threading.Thread(target=save_bg, daemon=True).start()
 
     return jsonify({"success": True})
 
