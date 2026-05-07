@@ -16,7 +16,7 @@ from ultralytics import YOLO
 MODEL_PATH       = "best.pt"
 SERVER_URL       = "http://localhost:5000"
 CAMERA_INDEX     = 1           # ← Di Windows: ganti jika perlu. Di Linux/Raspi: auto-deteksi
-CONFIDENCE       = 0.40
+CONFIDENCE       = 0.85
 SEND_INTERVAL    = 0.3   # Heartbeat interval (detik)
 RESET_FLAG_FILE  = "reset.flag"
 
